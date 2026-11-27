@@ -1,0 +1,612 @@
+{
+  "name": "01 - YKS RAG Baseline (Klasik Chunking + Qwen3 Dense Search)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. KONFİGÜRASYON & AKIŞ KONTROLÜ\n- **Config Katmanı:** Tüm hiperparametreler (`chunk_size=1000`, `overlap=200`, `max_pdfs=5`, `api_base_url`) tek noktada toplanır.\n- **Önce Liste, Sonra İndir:** 75 PDF'i aynı anda indirmek RAM'i patlatır; önce hafif liste alınır.\n- **Loop (Batch=1):** Backpressure kontrolü. Her PDF tek tek işlenir, Rate Limit (429) ve OOM engellenir.",
+        "height": 220,
+        "width": 780,
+        "color": 3
+      },
+      "id": "note-0001",
+      "name": "Sticky Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1000,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. PDF OKUMA & KLASİK CHUNKING (BASELINE)\n- **`joinPages: false`:** Sayfa numaralarını (`page`) kaybetmemek için PDF sayfa sayfa çıkarılır.\n- **Klasik 1000/200 Bölme:** Ödev Baseline adilliği için burada bilerek özel karne temizliği veya öğrenci adı enjeksiyonu yapılmaz.\n- **Metadata:** Her parçada `chunk_id`, `document`, `page` zorunlu tutulur.",
+        "height": 220,
+        "width": 660,
+        "color": 4
+      },
+      "id": "note-0002",
+      "name": "Sticky Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. QWEN3 MRL 1536 EMBEDDING & POSTGRES\n- **Toplu (Batch) İstek:** 1 PDF'in tüm chunk'ları tek API çağrısında vektörleştirilir.\n- **MRL 1536 + L2 Norm:** `qwen3-embedding-8b` (4096 dim) Matryoshka desteğiyle `pgvector` HNSW sınırına (<=2000) uymak için ilk 1536 boyuta indirgenip normalize edilir.\n- **UPSERT (`ON CONFLICT`):** Tekrar çalışınca çift kayıt oluşmaz.",
+        "height": 220,
+        "width": 680,
+        "color": 6
+      },
+      "id": "note-0003",
+      "name": "Sticky Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. ONLINE BASELINE RAG (YALNIZCA DENSE SEMANTIC SEARCH)\n- Kullanıcı sorusu **aynı** `qwen3-embedding-8b` (MRL 1536) modeliyle vektöre çevrilir.\n- PostgreSQL `pgvector` üzerinde `1 - (embedding <=> soru)` (Cosine Similarity) ile en yakın **`TOP_K = 5`** parça çekilir.\n- `temperature = 0.2` ile yalnızca verilen `[KAYNAK]` metnine dayalı, doküman ve sayfa numaralı cevap üretilir.",
+        "height": 200,
+        "width": 1540,
+        "color": 5
+      },
+      "id": "note-0004",
+      "name": "Sticky Note 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1000,
+        460
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d4000001-0001-4000-8000-000000000001",
+      "name": "1. Baseline İndekslemeyi Başlat",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -960,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b-cfg-0",
+              "name": "api_base_url",
+              "value": "https://evren-llmapi.ssyz.org.tr/v1",
+              "type": "string"
+            },
+            {
+              "id": "b-cfg-1",
+              "name": "drive_folder_id",
+              "value": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "b-cfg-2",
+              "name": "max_pdfs",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "b-cfg-3",
+              "name": "chunk_size",
+              "value": 1000,
+              "type": "number"
+            },
+            {
+              "id": "b-cfg-4",
+              "name": "chunk_overlap",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "b-cfg-5",
+              "name": "embedding_model",
+              "value": "qwen3-embedding-8b",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000002",
+      "name": "Baseline Hiperparametreler",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -740,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "='{{ $json.drive_folder_id }}' in parents and mimeType = 'application/pdf' and trashed = false",
+        "limit": "={{ $json.max_pdfs }}",
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000003",
+      "name": "Drive PDF Listesini Al",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -520,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000004",
+      "name": "Tek Tek PDF İşle",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -300,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000005",
+      "name": "Drive PDF İndir",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -40,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "joinPages": false
+        }
+      },
+      "id": "d4000001-0001-4000-8000-000000000006",
+      "name": "PDF Metnini Çıkar",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Baseline Hiperparametreler').first().json;\nconst fileMeta = $('Tek Tek PDF İşle').first().json;\nconst extracted = $input.first().json;\n\nconst chunkSize = Number(cfg.chunk_size || 1000);\nconst chunkOverlap = Number(cfg.chunk_overlap || 200);\nconst docName = fileMeta.name || 'bilinmeyen.pdf';\n\nfunction slugifyTr(str) {\n  const map = { 'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','Ç':'c','Ğ':'g','İ':'i','Ö':'o','Ş':'s','Ü':'u' };\n  return String(str).replace(/\\.pdf$/i, '').replace(/[çğıöşüÇĞİÖŞÜ]/g, (m) => map[m] || m).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');\n}\n\nconst docSlug = slugifyTr(docName);\nconst rawPages = Array.isArray(extracted.text) ? extracted.text : String(extracted.text || '').split(/\\f/);\n\nfunction splitText(text, size, overlap) {\n  const clean = String(text || '').replace(/\\r\\n?/g, '\\n').trim();\n  if (!clean) return [];\n  if (clean.length <= size) return [clean];\n  const parts = [];\n  let start = 0;\n  while (start < clean.length) {\n    let end = Math.min(start + size, clean.length);\n    if (end < clean.length) {\n      const nl = clean.lastIndexOf('\\n', end);\n      const sp = clean.lastIndexOf(' ', end);\n      if (nl > start + size * 0.5) end = nl;\n      else if (sp > start + size * 0.5) end = sp;\n    }\n    parts.push(clean.slice(start, end).trim());\n    if (end >= clean.length) break;\n    start = Math.max(0, end - overlap);\n  }\n  return parts.filter(Boolean);\n}\n\nconst chunks = [];\nlet globalIdx = 1;\nrawPages.forEach((pageText, pIdx) => {\n  const pieces = splitText(pageText, chunkSize, chunkOverlap);\n  for (const piece of pieces) {\n    chunks.push({\n      chunk_id: `${docSlug}_base_${globalIdx++}`,\n      document: docName,\n      page: pIdx + 1,\n      content: piece,\n      metadata: { file_id: fileMeta.id, strategy: 'baseline_char_1000_200', embedding_model: cfg.embedding_model }\n    });\n  }\n});\n\nreturn [{ json: { document: docName, chunks } }];"
+      },
+      "id": "d4000001-0001-4000-8000-000000000007",
+      "name": "Klasik Chunking (1000/200)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Baseline Hiperparametreler').first().json.api_base_url.replace(/\\/$/, '') }}/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": {{ JSON.stringify($('Baseline Hiperparametreler').first().json.embedding_model) }},\n  \"input\": {{ JSON.stringify($json.chunks.map(c => c.content)) }},\n  \"dimensions\": 1536\n}",
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000008",
+      "name": "Qwen3 Toplu Embedding (MRL 1536)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const chunks = $('Klasik Chunking (1000/200)').first().json.chunks;\nconst embeddings = $input.first().json.data;\nconst esc = (s) => String(s ?? '').replace(/\\u0000/g, '').replace(/'/g, \"''\");\n\nfunction toMrl1536(vec) {\n  const sliced = vec.length > 1536 ? vec.slice(0, 1536) : vec;\n  let norm = 0;\n  for (let i = 0; i < sliced.length; i++) norm += sliced[i] * sliced[i];\n  norm = Math.sqrt(norm) || 1;\n  return sliced.map((v) => Number((v / norm).toFixed(7)));\n}\n\nconst valuesSql = chunks.map((c, idx) => {\n  const vec = JSON.stringify(toMrl1536(embeddings[idx].embedding));\n  const meta = esc(JSON.stringify(c.metadata));\n  return `('${esc(c.chunk_id)}', '${esc(c.document)}', ${Number(c.page)}, '${esc(c.content)}', '${meta}'::jsonb, '${vec}'::vector)`;\n}).join(',\\n');\n\nconst sql = `\nINSERT INTO yks_chunks_baseline (chunk_id, document, page, content, metadata, embedding)\nVALUES\n${valuesSql}\nON CONFLICT (chunk_id) DO UPDATE SET\n  content = EXCLUDED.content,\n  page = EXCLUDED.page,\n  metadata = EXCLUDED.metadata,\n  embedding = EXCLUDED.embedding,\n  created_at = NOW();\n`;\n\nreturn [{ json: { sql, inserted_count: chunks.length } }];"
+      },
+      "id": "d4000001-0001-4000-8000-000000000009",
+      "name": "Baseline SQL Hazırla (MRL 1536)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000010",
+      "name": "Postgres Baseline Kaydet",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000011",
+      "name": "2. Baseline Soru Sor (Chat)",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -960,
+        240
+      ],
+      "webhookId": "yks-baseline-chat"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c-cfg-0",
+              "name": "api_base_url",
+              "value": "https://evren-llmapi.ssyz.org.tr/v1",
+              "type": "string"
+            },
+            {
+              "id": "c-cfg-1",
+              "name": "embedding_model",
+              "value": "qwen3-embedding-8b",
+              "type": "string"
+            },
+            {
+              "id": "c-cfg-2",
+              "name": "llm_model",
+              "value": "auto",
+              "type": "string"
+            },
+            {
+              "id": "c-cfg-3",
+              "name": "chatInput",
+              "value": "={{ $json.chatInput }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000017",
+      "name": "Chat Model Ayarları",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -740,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url.replace(/\\/$/, '') }}/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": {{ JSON.stringify($json.embedding_model) }},\n  \"input\": {{ JSON.stringify($json.chatInput) }},\n  \"dimensions\": 1536\n}",
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000012",
+      "name": "Soru Embedding Al (Qwen3)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -520,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawVec = $input.first().json.data[0].embedding;\nconst sliced = rawVec.length > 1536 ? rawVec.slice(0, 1536) : rawVec;\nlet norm = 0;\nfor (let i = 0; i < sliced.length; i++) norm += sliced[i] * sliced[i];\nnorm = Math.sqrt(norm) || 1;\nconst vec1536 = sliced.map((v) => Number((v / norm).toFixed(7)));\nreturn [{ json: { query_vec: JSON.stringify(vec1536) } }];"
+      },
+      "id": "d4000001-0001-4000-8000-000000000018",
+      "name": "Soru Vektör MRL 1536",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT\n  chunk_id,\n  document,\n  page,\n  content,\n  ROUND((1 - (embedding <=> '{{ $json.query_vec }}'::vector))::numeric, 4) AS similarity\nFROM yks_chunks_baseline\nORDER BY embedding <=> '{{ $json.query_vec }}'::vector\nLIMIT 5;",
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000013",
+      "name": "Dense Semantic Search (Top-5)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -80,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Chat Model Ayarları').first().json;\nconst rows = $input.all().map((i) => i.json);\n\nconst context = rows.map((r, idx) =>\n  `[KAYNAK ${idx + 1} | Doküman: ${r.document} | Sayfa: ${r.page} | Chunk: ${r.chunk_id} | Skor: ${r.similarity}]\\n${r.content}`\n).join('\\n\\n');\n\nconst systemPrompt = `Sen YKS öğrenci analiz raporları üzerinde çalışan bir Baseline RAG asistanısın.\\nKurallar:\\n- Yalnızca verilen CONTEXT içerisindeki bilgilere dayanarak cevap ver.\\n- Context'te olmayan hiçbir bilgiyi tahmin etme veya uydurma.\\n- Bilgi yeterli değilse 'Mevcut kaynaklarda bu bilgi bulunamadı.' de.\\n- Cevabın sonunda kullandığın kaynak doküman adını ve sayfa numarasını mutlaka belirt.`;\n\nconst userPrompt = `SORU:\\n${cfg.chatInput}\\n\\nCONTEXT:\\n${context}`;\n\nreturn [{ json: { systemPrompt, userPrompt, llm_model: cfg.llm_model, api_base_url: cfg.api_base_url, retrieved_chunks: rows } }];"
+      },
+      "id": "d4000001-0001-4000-8000-000000000014",
+      "name": "Context ve Prompt Hazırla",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url.replace(/\\/$/, '') }}/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": {{ JSON.stringify($json.llm_model) }},\n  \"temperature\": 0.2,\n  \"messages\": [\n    { \"role\": \"system\", \"content\": {{ JSON.stringify($json.systemPrompt) }} },\n    { \"role\": \"user\", \"content\": {{ JSON.stringify($json.userPrompt) }} }\n  ]\n}",
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000015",
+      "name": "LLM Cevap Üret",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        360,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ans-1",
+              "name": "output",
+              "value": "={{ $json.choices[0].message.content }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4000001-0001-4000-8000-000000000016",
+      "name": "Chat Cevabını Dön",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        580,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "1. Baseline İndekslemeyi Başlat": {
+      "main": [
+        [
+          {
+            "node": "Baseline Hiperparametreler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baseline Hiperparametreler": {
+      "main": [
+        [
+          {
+            "node": "Drive PDF Listesini Al",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive PDF Listesini Al": {
+      "main": [
+        [
+          {
+            "node": "Tek Tek PDF İşle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tek Tek PDF İşle": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Drive PDF İndir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive PDF İndir": {
+      "main": [
+        [
+          {
+            "node": "PDF Metnini Çıkar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Metnini Çıkar": {
+      "main": [
+        [
+          {
+            "node": "Klasik Chunking (1000/200)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Klasik Chunking (1000/200)": {
+      "main": [
+        [
+          {
+            "node": "Qwen3 Toplu Embedding (MRL 1536)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qwen3 Toplu Embedding (MRL 1536)": {
+      "main": [
+        [
+          {
+            "node": "Baseline SQL Hazırla (MRL 1536)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baseline SQL Hazırla (MRL 1536)": {
+      "main": [
+        [
+          {
+            "node": "Postgres Baseline Kaydet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Baseline Kaydet": {
+      "main": [
+        [
+          {
+            "node": "Tek Tek PDF İşle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Baseline Soru Sor (Chat)": {
+      "main": [
+        [
+          {
+            "node": "Chat Model Ayarları",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Model Ayarları": {
+      "main": [
+        [
+          {
+            "node": "Soru Embedding Al (Qwen3)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soru Embedding Al (Qwen3)": {
+      "main": [
+        [
+          {
+            "node": "Soru Vektör MRL 1536",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soru Vektör MRL 1536": {
+      "main": [
+        [
+          {
+            "node": "Dense Semantic Search (Top-5)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dense Semantic Search (Top-5)": {
+      "main": [
+        [
+          {
+            "node": "Context ve Prompt Hazırla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Context ve Prompt Hazırla": {
+      "main": [
+        [
+          {
+            "node": "LLM Cevap Üret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Cevap Üret": {
+      "main": [
+        [
+          {
+            "node": "Chat Cevabını Dön",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,376 @@
+{
+  "name": "02 - YKS RAG Pro İndeksleme (75 Öğrenci + Otomatik Drive Trigger + Stats)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. İKİ GİRİŞLİ İNDEKSLEME\n- **Manuel Yol (Üst):** İlk kez tüm 75 PDF'i toplu indeksler (`max_pdfs = 100`).\n- **Otomatik Yol (Alt - Google Drive Trigger):** Klasöre yeni PDF atıldığında **sadece o 1 dosyayı** doğrudan `Tek Tek PDF İşle`'ye sokar; diğer 74 dosyaya dokunmaz!\n- Akışı **Publish** ettiğinde otomatik izleme başlar.",
+        "height": 220,
+        "width": 780,
+        "color": 3
+      },
+      "id": "pnote-0001",
+      "name": "Pro Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1000,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. YKS KARNE TEMİZLİK, ANLAMSAL CHUNKING & SAYISAL İSTATİSTİK\n- Font/NULL temizliği (`\\u0000`, `Matemaitk→Matematik`, `Opitk→Optik` vb.) + Sayfa 3, 4, 7 çöp grafik eleme.\n- Sayfa 8–11 birleştirilip **ders bazlı** bölünür; her chunk'a öğrenci adı ve `student_key`/`lesson` metadata'sı eklenir.\n- Ek olarak Sayfa 1'deki **net, puan, sıralama** sayıları ayıklanır (`yks_student_stats` genel ortalama kıyaslaması için).",
+        "height": 220,
+        "width": 700,
+        "color": 4
+      },
+      "id": "pnote-0002",
+      "name": "Pro Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. QWEN3 MRL 1536 + CHUNK + STATS + CACHE TEMİZLİĞİ\n- Aynı `file_id` tekrar gelirse eski chunk silinir (`DELETE`), yenisi yazılır (**sıfır duplicate**).\n- `yks_student_stats` tablosu yoksa otomatik oluşur ve öğrencinin güncel net/puanları `UPSERT` edilir.\n- `yks_semantic_cache` otomatik temizlenir (**sıfır bayat cevap**).",
+        "height": 220,
+        "width": 680,
+        "color": 6
+      },
+      "id": "pnote-0003",
+      "name": "Pro Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        620,
+        -360
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e5000001-0001-4000-8000-000000000001",
+      "name": "Toplu İndekslemeyi Başlat",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -960,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p-cfg-1",
+              "name": "drive_folder_id",
+              "value": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "p-cfg-2",
+              "name": "max_pdfs",
+              "value": 100,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5000001-0001-4000-8000-000000000002",
+      "name": "Pro Hiperparametreler",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -740,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "='{{ $json.drive_folder_id }}' in parents and mimeType = 'application/pdf' and trashed = false",
+        "limit": "={{ $json.max_pdfs }}",
+        "options": {}
+      },
+      "id": "e5000001-0001-4000-8000-000000000003",
+      "name": "Drive PDF Listesini Al",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -520,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "e5000001-0001-4000-8000-000000000011",
+      "name": "Yeni Karne Gelince Tetikle",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "e5000001-0001-4000-8000-000000000004",
+      "name": "Tek Tek PDF İşle",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -260,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "e5000001-0001-4000-8000-000000000005",
+      "name": "Drive PDF İndir",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -20,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "joinPages": false
+        }
+      },
+      "id": "e5000001-0001-4000-8000-000000000006",
+      "name": "PDF Metnini Çıkar",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        200,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// YKS ÖĞRENCİ ANALİZ KARNESİ — TEMİZLEYİCİ + ANLAMSAL CHUNKER + SAYISAL STATS ÇIKARICI\nconst fileMeta = $('Tek Tek PDF İşle').first().json;\nconst extracted = $input.first().json;\nconst docName = fileMeta.name || 'bilinmeyen.pdf';\nconst fileId = fileMeta.id || docName;\n\nfunction slugifyTr(str) {\n  const map = { 'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','Ç':'c','Ğ':'g','İ':'i','Ö':'o','Ş':'s','Ü':'u' };\n  return String(str).replace(/\\.pdf$/i, '').replace(/[çğıöşüÇĞİÖŞÜ]/g, (m) => map[m] || m).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');\n}\n\nfunction parseTrDec(s) {\n  if (!s) return null;\n  const n = Number(String(s).replace(/\\./g, '').replace(',', '.'));\n  return Number.isFinite(n) ? n : null;\n}\n\nfunction parseTrInt(s) {\n  if (!s) return null;\n  const n = parseInt(String(s).replace(/\\D/g, ''), 10);\n  return Number.isFinite(n) ? n : null;\n}\n\nfunction cleanYksText(raw) {\n  return String(raw || '')\n    .replace(/\\u0000/g, '')\n    .replace(/\\uFFFD/g, '-')\n    .replace(/[\\u00A0\\u200B-\\u200D\\uFEFF]/g, ' ')\n    .replace(/\\r\\n?/g, '\\n')\n    .replace(/Matemaitk|Matemak/gi, 'Matematik')\n    .replace(/Elektrostaitk/gi, 'Elektrostatik')\n    .replace(/Opitk/gi, 'Optik')\n    .replace(/İstaitsitk/gi, 'İstatistik')\n    .replace(/Kuvveit/gi, 'Kuvveti')\n    .replace(/İitkadi/gi, 'İtikadi')\n    .replace(/Siyaseit/gi, 'Siyaseti')\n    .replace(/Devleit/gi, 'Devleti')\n    .replace(/listelenmişitr|listelenmişr/gi, 'listelenmiştir')\n    .replace(/anailz/gi, 'analiz')\n    .replace(/müfreda\\s*nın/gi, 'müfredatının')\n    .replace(/GURUBU/g, 'GRUBU')\n    .replace(/[ \\t]+/g, ' ')\n    .trim();\n}\n\nconst rawPages = Array.isArray(extracted.text) ? extracted.text : String(extracted.text || '').split(/\\f/);\nconst pages = rawPages.map((t, i) => ({ page: i + 1, text: cleanYksText(t) }));\n\nlet studentName = docName.replace(/\\.pdf$/i, '').replace(/_/g, ' ').trim();\nconst words = studentName.split(/\\s+/);\nif (words.length >= 4 && words.length % 2 === 0) {\n  const half = words.length / 2;\n  if (words.slice(0, half).join(' ').toLowerCase() === words.slice(half).join(' ').toLowerCase()) {\n    studentName = words.slice(0, half).join(' ');\n  }\n}\nconst studentKey = slugifyTr(studentName);\n\nconst p1 = pages[0]?.text || '';\nconst dateMatch = p1.match(/YKS ANALİZİ\\s*-\\s*(\\d{2}\\.\\d{2}\\.\\d{4})/i);\nconst infoMatch = p1.match(/(\\d{1,4})\\s+(1[0-2]-[A-ZÇĞİÖŞÜ]|\\d{1,2}-[A-Z])\\s+(SAY|EA|SÖZ|DİL|TYT)\\s+(\\d+[,.]\\d+)/i);\nconst denemeMatch = p1.match(/girmiş olduğunuz\\s+(\\d+)\\s+deneme/i);\nconst netRowMatch = p1.match(/ORT\\.\\s*NET\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)\\s+([\\d,.-]+)/i);\nconst hamPuanMatch = p1.match(/HAM PUAN\\s+(\\d+[,.]\\d+)/i);\nconst hamSiraMatch = p1.match(/HAM PUAN SIRA\\s+([\\d.]+)/i);\nconst yerPuanMatch = p1.match(/YERLEŞTİRME PUAN\\s+(\\d+[,.]\\d+)/i);\nconst yerSiraMatch = p1.match(/YERLEŞTİRME SIRA\\s+([\\d.]+)/i);\n\nconst stats = {\n  student_key: studentKey,\n  student_name: studentName,\n  sinif: infoMatch ? infoMatch[2] : '',\n  alan: infoMatch ? infoMatch[3] : '',\n  diploma_notu: infoMatch ? parseTrDec(infoMatch[4]) : null,\n  deneme_sayisi: denemeMatch ? parseTrInt(denemeMatch[1]) : null,\n  t_net: netRowMatch ? parseTrDec(netRowMatch[1]) : null,\n  trk_net: netRowMatch ? parseTrDec(netRowMatch[2]) : null,\n  sos_net: netRowMatch ? parseTrDec(netRowMatch[7]) : null,\n  mat_net: netRowMatch ? parseTrDec(netRowMatch[8]) : null,\n  fzk_net: netRowMatch ? parseTrDec(netRowMatch[9]) : null,\n  kmy_net: netRowMatch ? parseTrDec(netRowMatch[10]) : null,\n  bio_net: netRowMatch ? parseTrDec(netRowMatch[11]) : null,\n  fen_net: netRowMatch ? parseTrDec(netRowMatch[12]) : null,\n  ham_puan: hamPuanMatch ? parseTrDec(hamPuanMatch[1]) : null,\n  ham_sira: hamSiraMatch ? parseTrInt(hamSiraMatch[1]) : null,\n  yerlestirme_puan: yerPuanMatch ? parseTrDec(yerPuanMatch[1]) : null,\n  yerlestirme_sira: yerSiraMatch ? parseTrInt(yerSiraMatch[1]) : null,\n  analiz_tarihi: dateMatch ? dateMatch[1] : ''\n};\n\nconst baseMeta = {\n  file_id: fileId,\n  document: docName,\n  student_name: studentName,\n  student_key: studentKey,\n  analiz_tarihi: stats.analiz_tarihi,\n  sinif: stats.sinif,\n  alan: stats.alan,\n  diploma_notu: stats.diploma_notu\n};\n\nconst headerPrefix = `Öğrenci: ${studentName}` +\n  (stats.sinif ? ` | Sınıf: ${stats.sinif}` : '') +\n  (stats.alan ? ` | Alan: ${stats.alan}` : '') +\n  (stats.analiz_tarihi ? ` | Analiz Tarihi: ${stats.analiz_tarihi}` : '');\n\nconst chunks = [];\nfunction addChunk(idSuffix, sectionType, lesson, page, title, body) {\n  const cleanBody = String(body || '').trim();\n  if (cleanBody.length < 25) return;\n  const content = `${headerPrefix}\\nBölüm: ${title}${lesson ? ' | Ders: ' + lesson : ''}\\n${cleanBody}`;\n  chunks.push({\n    chunk_id: `${studentKey}_${idSuffix}`,\n    file_id: fileId,\n    document: docName,\n    student_name: studentName,\n    student_key: studentKey,\n    section_type: sectionType,\n    lesson: lesson || '',\n    page,\n    content,\n    metadata: { ...baseMeta, section_type: sectionType, lesson: lesson || '', title }\n  });\n}\n\nconst konuBasariPages = [];\nfor (const p of pages) {\n  const txt = p.text;\n  if (!txt) continue;\n  if (/^DERS NET KARŞILAŞTIRMASI/i.test(txt)) continue;\n  if (/^KONU GRUBU ANALİZİ/i.test(txt) && /10\\s+20\\s+30\\s+40\\s+50/.test(txt)) continue;\n\n  if (p.page === 1 || /ÖĞRENCİ BİLGİLERİ/i.test(txt)) {\n    const explained = `${txt}\\n[Kısaltmalar: T.NET=Toplam Net, TRK=Türkçe, TRH=Tarih, COG=Coğrafya, FLS=Felsefe, DIN=Din Kültürü, MAT=Matematik, FZK=Fizik, KMY=Kimya, BIO=Biyoloji]`;\n    addChunk('genel_ozet', 'genel_ozet', '', p.page, 'Genel Özet, Ortalama Netler ve Puan Sıralamaları', explained);\n    continue;\n  }\n  if (/DEĞERLENDİRİLEN SINAVLAR/i.test(txt)) {\n    const noChart = txt.split(/Sınav başarı yüzdeleri grafiği/i)[0].trim();\n    addChunk('denemeler', 'denemeler', '', p.page, 'Değerlendirilen Deneme Sınavları ve Ders Bazlı Netler', noChart);\n    continue;\n  }\n  if (/ÖNCELİKLİ KONU LİSTESİ/i.test(txt)) {\n    const parts = txt.split(/(?=\\b[123]\\s*\\.\\s*ÖNCELİKLİ KONU LİSTESİ)/i).filter((s) => /\\b[123]\\s*\\.\\s*ÖNCELİKLİ/i.test(s));\n    if (parts.length > 0) {\n      parts.forEach((part, idx) => {\n        const numMatch = part.match(/([123])\\s*\\.\\s*ÖNCELİKLİ/i);\n        const num = numMatch ? numMatch[1] : String(idx + 1);\n        const explained = `${part.trim()}\\n[Kısaltmalar: SS=Soru Sayısı, D=Doğru, Y=Yanlış, B=Boş, NET=Net, KP=Kayıp Puan]`;\n        addChunk(`oncelik_${num}`, 'oncelikli_konular', '', p.page, `${num}. Öncelikli Çalışılması Gereken Konular`, explained);\n      });\n    } else {\n      addChunk('oncelik_all', 'oncelikli_konular', '', p.page, 'Öncelikli Konu Listesi', txt);\n    }\n    continue;\n  }\n  if (/^KONU GRUBU ANALİZİ/i.test(txt)) {\n    addChunk('konu_grubu', 'konu_grubu', '', p.page, 'Konu Grubu Analizi (Sınıf ve Kategori Bazlı)', txt);\n    continue;\n  }\n  if (/KONU BAŞARI ANALİZİ/i.test(txt) || /DERS\\/KONU ADI/i.test(txt) || p.page >= 8) {\n    const stripped = txt.replace(/^[\\s\\S]*?DERS\\/KONU ADI[^\\n]*\\n?/i, '').replace(/KONU BAŞARI ANALİZİ/gi, '').trim();\n    if (stripped) konuBasariPages.push({ page: p.page, text: stripped });\n  }\n}\n\nif (konuBasariPages.length > 0) {\n  const knownLessons = ['Matematik', 'Geometri', 'Fizik', 'Kimya', 'Biyoloji', 'Türkçe', 'Tarih', 'Coğrafya', 'Felsefe', 'Din Kültürü'];\n  const lessonRegex = new RegExp(`^(${knownLessons.join('|')})\\\\s+\\\\d+\\\\s+\\\\d+`, 'i');\n  let currentLesson = null;\n  let currentPage = konuBasariPages[0].page;\n  let buffer = [];\n\n  const flushLesson = () => {\n    if (currentLesson && buffer.length > 0) {\n      const body = `Sütunlar: Konu Adı | Soru Sayısı (SS) | Doğru (D) | Yanlış (Y) | Boş (B) | Net | Kayıp Puan (KP) | Başarı %\\n` + buffer.join('\\n');\n      addChunk(`konu_${slugifyTr(currentLesson)}`, 'ders_konu_analizi', currentLesson, currentPage, `${currentLesson} Dersi Konu Başarı Analizi`, body);\n    }\n  };\n  for (const kp of konuBasariPages) {\n    const lines = kp.text.split('\\n').map((l) => l.trim()).filter(Boolean);\n    for (const line of lines) {\n      const m = line.match(lessonRegex);\n      if (m) {\n        flushLesson();\n        currentLesson = knownLessons.find((kl) => kl.toLowerCase() === m[1].toLowerCase()) || m[1];\n        currentPage = kp.page;\n        buffer = [line];\n      } else if (currentLesson) {\n        buffer.push(line);\n      }\n    }\n  }\n  flushLesson();\n}\n\nreturn [{ json: { document: docName, file_id: fileId, student_name: studentName, student_key: studentKey, stats, chunk_count: chunks.length, chunks } }];"
+      },
+      "id": "e5000001-0001-4000-8000-000000000007",
+      "name": "YKS Şablon Temizle + Stats",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://evren-llmapi.ssyz.org.tr/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"qwen3-embedding-8b\",\n  \"input\": {{ JSON.stringify($json.chunks.map(c => c.content)) }},\n  \"dimensions\": 1536\n}",
+        "options": {}
+      },
+      "id": "e5000001-0001-4000-8000-000000000008",
+      "name": "Qwen3 Pro Toplu Embedding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const parsed = $('YKS Şablon Temizle + Stats').first().json;\nconst chunks = parsed.chunks;\nconst s = parsed.stats;\nconst embeddings = $input.first().json.data;\nconst esc = (v) => String(v ?? '').replace(/\\u0000/g, '').replace(/'/g, \"''\");\nconst numOrNull = (v) => (v === null || v === undefined || Number.isNaN(Number(v))) ? 'NULL' : Number(v);\n\nfunction toMrl1536(vec) {\n  const sliced = vec.length > 1536 ? vec.slice(0, 1536) : vec;\n  let norm = 0;\n  for (let i = 0; i < sliced.length; i++) norm += sliced[i] * sliced[i];\n  norm = Math.sqrt(norm) || 1;\n  return sliced.map((v) => Number((v / norm).toFixed(7)));\n}\n\nconst valuesSql = chunks.map((c, idx) => {\n  const vec = JSON.stringify(toMrl1536(embeddings[idx].embedding));\n  const meta = esc(JSON.stringify(c.metadata));\n  return `('${esc(c.chunk_id)}', '${esc(c.file_id)}', '${esc(c.document)}', '${esc(c.student_name)}', '${esc(c.student_key)}', '${esc(c.section_type)}', '${esc(c.lesson)}', ${Number(c.page)}, '${esc(c.content)}', '${meta}'::jsonb, '${vec}'::vector)`;\n}).join(',\\n');\n\nconst sql = `\nCREATE TABLE IF NOT EXISTS yks_student_stats (\n  student_key TEXT PRIMARY KEY, student_name TEXT NOT NULL, sinif TEXT, alan TEXT,\n  diploma_notu NUMERIC(5,2), deneme_sayisi INT, t_net NUMERIC(6,2), trk_net NUMERIC(5,2),\n  sos_net NUMERIC(5,2), mat_net NUMERIC(5,2), fen_net NUMERIC(5,2), fzk_net NUMERIC(5,2),\n  kmy_net NUMERIC(5,2), bio_net NUMERIC(5,2), ham_puan NUMERIC(6,2), ham_sira INT,\n  yerlestirme_puan NUMERIC(6,2), yerlestirme_sira INT, analiz_tarihi TEXT, updated_at TIMESTAMPTZ DEFAULT NOW()\n);\n\nDELETE FROM yks_chunks_pro WHERE file_id = '${esc(parsed.file_id)}';\n\nINSERT INTO yks_chunks_pro (chunk_id, file_id, document, student_name, student_key, section_type, lesson, page, content, metadata, embedding)\nVALUES\n${valuesSql}\nON CONFLICT (chunk_id) DO UPDATE SET\n  file_id = EXCLUDED.file_id, document = EXCLUDED.document, student_name = EXCLUDED.student_name,\n  student_key = EXCLUDED.student_key, section_type = EXCLUDED.section_type, lesson = EXCLUDED.lesson,\n  page = EXCLUDED.page, content = EXCLUDED.content, metadata = EXCLUDED.metadata,\n  embedding = EXCLUDED.embedding, updated_at = NOW();\n\nINSERT INTO yks_student_stats (student_key, student_name, sinif, alan, diploma_notu, deneme_sayisi, t_net, trk_net, sos_net, mat_net, fen_net, fzk_net, kmy_net, bio_net, ham_puan, ham_sira, yerlestirme_puan, yerlestirme_sira, analiz_tarihi, updated_at)\nVALUES ('${esc(s.student_key)}', '${esc(s.student_name)}', '${esc(s.sinif)}', '${esc(s.alan)}', ${numOrNull(s.diploma_notu)}, ${numOrNull(s.deneme_sayisi)}, ${numOrNull(s.t_net)}, ${numOrNull(s.trk_net)}, ${numOrNull(s.sos_net)}, ${numOrNull(s.mat_net)}, ${numOrNull(s.fen_net)}, ${numOrNull(s.fzk_net)}, ${numOrNull(s.kmy_net)}, ${numOrNull(s.bio_net)}, ${numOrNull(s.ham_puan)}, ${numOrNull(s.ham_sira)}, ${numOrNull(s.yerlestirme_puan)}, ${numOrNull(s.yerlestirme_sira)}, '${esc(s.analiz_tarihi)}', NOW())\nON CONFLICT (student_key) DO UPDATE SET\n  student_name = EXCLUDED.student_name, sinif = EXCLUDED.sinif, alan = EXCLUDED.alan,\n  diploma_notu = EXCLUDED.diploma_notu, deneme_sayisi = EXCLUDED.deneme_sayisi,\n  t_net = EXCLUDED.t_net, trk_net = EXCLUDED.trk_net, sos_net = EXCLUDED.sos_net,\n  mat_net = EXCLUDED.mat_net, fen_net = EXCLUDED.fen_net, fzk_net = EXCLUDED.fzk_net,\n  kmy_net = EXCLUDED.kmy_net, bio_net = EXCLUDED.bio_net, ham_puan = EXCLUDED.ham_puan,\n  ham_sira = EXCLUDED.ham_sira, yerlestirme_puan = EXCLUDED.yerlestirme_puan,\n  yerlestirme_sira = EXCLUDED.yerlestirme_sira, analiz_tarihi = EXCLUDED.analiz_tarihi, updated_at = NOW();\n\nDELETE FROM yks_semantic_cache WHERE scope_key IN ('admin', '${esc(parsed.student_key)}');\n`;\n\nreturn [{ json: { sql, student_name: parsed.student_name, inserted_count: chunks.length, t_net: s.t_net } }];"
+      },
+      "id": "e5000001-0001-4000-8000-000000000009",
+      "name": "Pro SQL + Stats + Cache Temizliği",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "e5000001-0001-4000-8000-000000000010",
+      "name": "Postgres Pro + Stats Kaydet",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1140,
+        40
+      ]
+    }
+  ],
+  "connections": {
+    "Toplu İndekslemeyi Başlat": {
+      "main": [
+        [
+          {
+            "node": "Pro Hiperparametreler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pro Hiperparametreler": {
+      "main": [
+        [
+          {
+            "node": "Drive PDF Listesini Al",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive PDF Listesini Al": {
+      "main": [
+        [
+          {
+            "node": "Tek Tek PDF İşle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yeni Karne Gelince Tetikle": {
+      "main": [
+        [
+          {
+            "node": "Tek Tek PDF İşle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tek Tek PDF İşle": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Drive PDF İndir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive PDF İndir": {
+      "main": [
+        [
+          {
+            "node": "PDF Metnini Çıkar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Metnini Çıkar": {
+      "main": [
+        [
+          {
+            "node": "YKS Şablon Temizle + Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YKS Şablon Temizle + Stats": {
+      "main": [
+        [
+          {
+            "node": "Qwen3 Pro Toplu Embedding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qwen3 Pro Toplu Embedding": {
+      "main": [
+        [
+          {
+            "node": "Pro SQL + Stats + Cache Temizliği",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pro SQL + Stats + Cache Temizliği": {
+      "main": [
+        [
+          {
+            "node": "Postgres Pro + Stats Kaydet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Pro + Stats Kaydet": {
+      "main": [
+        [
+          {
+            "node": "Tek Tek PDF İşle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
